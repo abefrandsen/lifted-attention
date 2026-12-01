@@ -1,0 +1,39 @@
+contour: 1
+ignored_config_keys:
+  - seed
+  - num_workers
+  - log_interval
+  - eval_interval
+  - checkpoint_dir
+  - device
+
+metrics:
+  synth/r2:
+    direction: max
+    kind: quality
+    primary: true
+    min_delta: 0.01
+  synth/acc:
+    direction: max
+    kind: quality
+    primary: true
+    min_delta: 0.01
+  val/loss:
+    direction: min
+    kind: quality
+    primary: true
+    min_delta: 0.005
+  train/loss:
+    direction: min
+    kind: diagnostic
+  sys/flops_per_tok:
+    direction: min
+    kind: cost
+    min_rel_delta: 0.05
+  sys/tok_per_sec:
+    direction: max
+    kind: cost
+    min_rel_delta: 0.05
+  sys/params:
+    direction: min
+    kind: diagnostic

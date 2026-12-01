@@ -1,0 +1,81 @@
+# Base Confluence DictModule configuration for CPU-friendly synthetic benchmarks.
+#
+# Swap attention cores cleanly via OmegaConf dotlist overrides, e.g.:
+#   VanillaMHA (default):
+#     overrides=[]
+#   PostAggGatedAttention:
+#     overrides=["params.attn_type=PostAggGatedAttention", "params.attn_params.rank=8"]
+#   LiftedValueAttention (FlashAttention-native):
+#     overrides=["params.attn_type=LiftedValueAttention", "params.attn_params.rank=8", "params.attn_params.lifting_type=chebyshev"]
+#   PreAggNonlinearAttention (exact pairwise):
+#     overrides=["params.attn_type=PreAggNonlinearAttention", "params.attn_params.rank=8", "params.attn_params.activation=silu"]
+
+imports:
+  - lifted_attention.transformer
+
+params:
+  in_dim: 10
+  out_dim: 8
+  max_seq_len: 64
+  d_model: 64
+  n_heads: 4
+  n_layers: 1
+  d_ff: 128
+  ffn_type: swiglu
+  use_pos_emb: false
+  dropout: 0.0
+  causal: true
+  attn_type: VanillaMHA
+  attn_params:
+    n_heads: "${params.n_heads}"
+    dropout: "${params.dropout}"
+    causal: "${params.causal}"
+
+components:
+  embedder:
+    type: ContinuousPosEmbedding
+    params:
+      in_dim: "${params.in_dim}"
+      d_model: "${params.d_model}"
+      max_seq_len: "${params.max_seq_len}"
+      use_pos_emb: "${params.use_pos_emb}"
+      dropout: "${params.dropout}"
+
+  backbone:
+    type: TransformerStack
+    params:
+      n_layers: "${params.n_layers}"
+      d_model: $embedder.out_dim
+      attn_type: "${params.attn_type}"
+      attn_params: "${params.attn_params}"
+      d_ff: "${params.d_ff}"
+      ffn_type: "${params.ffn_type}"
+      dropout: "${params.dropout}"
+      final_norm: true
+
+  head:
+    type: LMHead
+    params:
+      in_features: $backbone.out_dim
+      vocab_size: "${params.out_dim}"
+      bias: true
+
+forward:
+  inputs: [inputs]
+  steps:
+    - name: embed
+      fn: embedder
+      args: [$inputs]
+      outputs: [h]
+
+    - name: encode
+      fn: backbone
+      args: [$h]
+      outputs: [h]
+
+    - name: project
+      fn: head
+      args: [$h]
+      outputs: [logits]
+
+outputs: [logits]

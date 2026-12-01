@@ -1,0 +1,114 @@
+model:
+  imports:
+  - lifted_attention.transformer
+  params:
+    in_dim: 10
+    out_dim: 8
+    max_seq_len: 64
+    d_model: 64
+    n_heads: 4
+    n_layers: 1
+    d_ff: 144
+    ffn_type: swiglu
+    use_pos_emb: false
+    dropout: 0.0
+    causal: true
+    attn_type: PostAggGatedAttention
+    attn_params:
+      n_heads: 4
+      dropout: 0.0
+      causal: true
+      rank: 8
+      value_source: key
+      interaction_mode: unified
+  components:
+    embedder:
+      type: ContinuousPosEmbedding
+      args: []
+      params:
+        in_dim: 10
+        d_model: 64
+        max_seq_len: 64
+        use_pos_emb: false
+        dropout: 0.0
+      compile: false
+      freeze: false
+    backbone:
+      type: TransformerStack
+      args: []
+      params:
+        n_layers: 1
+        d_model: $embedder.out_dim
+        attn_type: PostAggGatedAttention
+        attn_params:
+          n_heads: 4
+          dropout: 0.0
+          causal: true
+          rank: 8
+          value_source: key
+          interaction_mode: unified
+        d_ff: 144
+        ffn_type: swiglu
+        dropout: 0.0
+        final_norm: true
+      compile: false
+      freeze: false
+    head:
+      type: LMHead
+      args: []
+      params:
+        in_features: $backbone.out_dim
+        vocab_size: 8
+        bias: true
+      compile: false
+      freeze: false
+  forward:
+    inputs:
+    - inputs
+    steps:
+    - fn: embedder
+      name: embed
+      args:
+      - $inputs
+      kwargs: {}
+      outputs:
+      - h
+    - fn: backbone
+      name: encode
+      args:
+      - $h
+      kwargs: {}
+      outputs:
+      - h
+    - fn: head
+      name: project
+      args:
+      - $h
+      kwargs: {}
+      outputs:
+      - logits
+  outputs:
+  - logits
+task:
+  task: threshold_agg
+  n_groups: 1
+  items_per_group: 8
+  n_queries: 4
+  feat_dim: 8
+  zero_center_groups: true
+  constant_norm: true
+  threshold_delta: 0.0
+train:
+  steps: 500
+  batch_size: 128
+  lr: 0.003
+  min_lr_ratio: 0.05
+  weight_decay: 0.01
+  warmup_steps: 30
+  grad_clip: 1.0
+  val_samples: 1024
+  val_batch_size: 256
+  eval_interval: 100
+  seed: 0
+  val_seed: 9999
+  device: cpu

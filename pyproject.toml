@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lifted-attention"
+version = "0.1.0"
+description = "LAttenT (Lifted-Attention Transformer): exploring nonlinear pairwise and separable feature-map lifted value attention."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "confluence[torch]",
+    "contour-research",
+]
+
+[project.optional-dependencies]
+lm = [
+    "datasets>=3.0",
+    "tiktoken>=0.8",
+    "numpy>=2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv.sources]
+contour-research = { path = "../contour", editable = true }
+confluence = { path = "../confluence", editable = true }
