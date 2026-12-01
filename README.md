@@ -44,8 +44,6 @@ All variants share a single Confluence `DictModule` config and are automatically
 
 ### 1. Setup & Verification
 
-Requires sibling checkouts of `confluence` and `contour` (see `[tool.uv.sources]` in `pyproject.toml`).
-
 ```bash
 uv sync                 # CPU / synthetic environment
 uv sync --extra lm      # Adds datasets, tiktoken, numpy for FineWeb-Edu LM runs

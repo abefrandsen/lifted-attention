@@ -32,5 +32,5 @@ where = ["src"]
 testpaths = ["tests"]
 
 [tool.uv.sources]
-contour-research = { path = "../contour", editable = true }
-confluence = { path = "../confluence", editable = true }
+contour-research = { git = "https://github.com/abefrandsen/contour.git" }
+confluence = { git = "https://github.com/abefrandsen/confluence.git" }
