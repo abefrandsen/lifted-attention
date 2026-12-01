@@ -6,11 +6,11 @@ Exploring **query-adaptive nonlinear value attention** in Transformers, comparin
 
 In standard scaled dot-product attention, $o_j = \sum_i \alpha_{ji} v_i$, the routing weights $\alpha_{ji}$ adapt to each $(q_j, k_i)$ pair, but the payload $v_i$ depends only on position $i$. A purely multilinear (CP low-rank) $(q_j, k_i) \mapsto v_{j,i}$ factors straight out of $\sum_i \alpha_{ji}$ and reduces to post-aggregation query gating.
 
-To obtain genuine pairwise value adaptivity, we place a nonlinearity $\phi$ **inside** the attention sum over a unified bilinear-affine interaction $\operatorname{int}(a_j, b_i) = \gamma \odot (a_j \odot b_i) + (1 - \gamma) \odot (a_j + b_i) + c$:
+To obtain genuine pairwise value adaptivity, we place a nonlinearity $\phi$ **inside** the attention sum over a unified bilinear-affine interaction $\mathrm{int}(a_j, b_i) = \gamma \odot (a_j \odot b_i) + (1 - \gamma) \odot (a_j + b_i) + c$:
 
-$$o_j = \sum_{i=1}^N \alpha_{ji} v_i + T_3 \sum_{i=1}^N \alpha_{ji}\,\phi\big(\operatorname{int}(a_j, b_i)\big)$$
+$$o_j = \sum_{i=1}^N \alpha_{ji} v_i + T_3 \sum_{i=1}^N \alpha_{ji}\,\phi\big(\mathrm{int}(a_j, b_i)\big)$$
 
-To recover standard Tensor-Core **FlashAttention** without materializing an $O(N^2 R)$ tensor, **LAttenT** approximates $\phi(\operatorname{int}(a, b)) \approx \langle \xi(a), \psi(b) \rangle$ using a finite-rank separable feature map (Polynomial, Chebyshev, Fourier, or learned Neural feature maps), concatenating $[v_i, \psi(b_i)]$ into a single `scaled_dot_product_attention` call. See [docs/motivation.md](docs/motivation.md) for the full derivation.
+To recover standard Tensor-Core **FlashAttention** without materializing an $O(N^2 R)$ tensor, **LAttenT** approximates $\phi(\mathrm{int}(a, b)) \approx \langle \xi(a), \psi(b) \rangle$ using a finite-rank separable feature map (Polynomial, Chebyshev, Fourier, or learned Neural feature maps), concatenating $[v_i, \psi(b_i)]$ into a single `scaled_dot_product_attention` call. See [docs/motivation.md](docs/motivation.md) for the full derivation.
 
 ### Controlled Comparison Ladder
 
@@ -19,11 +19,11 @@ All variants share a single Confluence `DictModule` config and are automatically
 | Variant | Value Pathway | FlashAttention-Native? |
 |---|---|---|
 | `VanillaMHA` | $\sum_i \alpha_{ji} v_i$ | Yes |
-| `GatedVMHA` | $\sum_i \alpha_{ji} \operatorname{SiLU}(v_i)$ | Yes |
-| `ResGatedVMHA` | $\sum_i \alpha_{ji} (v_i + \beta \operatorname{SiLU}(v_i))$ | Yes |
-| `PostAggGatedAttention` | $\sum_i \alpha_{ji} v_i + T_3 \phi(\operatorname{int}(a_j, \bar{b}_j))$ | Yes (`[v, b]`) |
+| `GatedVMHA` | $\sum_i \alpha_{ji} \mathrm{SiLU}(v_i)$ | Yes |
+| `ResGatedVMHA` | $\sum_i \alpha_{ji} (v_i + \beta \mathrm{SiLU}(v_i))$ | Yes |
+| `PostAggGatedAttention` | $\sum_i \alpha_{ji} v_i + T_3 \phi(\mathrm{int}(a_j, \bar{b}_j))$ | Yes (`[v, b]`) |
 | `LiftedValueAttention` | $\sum_i \alpha_{ji} v_i + T_3 \langle \xi(a_j), \sum_i \alpha_{ji} \psi(b_i) \rangle$ | Yes (`[v, psi(b)]`) |
-| `PreAggNonlinearAttention` | $\sum_i \alpha_{ji} v_i + T_3 \sum_i \alpha_{ji} \phi(\operatorname{int}(a_j, b_i))$ | No ($O(N^2 R)$ oracle) |
+| `PreAggNonlinearAttention` | $\sum_i \alpha_{ji} v_i + T_3 \sum_i \alpha_{ji} \phi(\mathrm{int}(a_j, b_i))$ | No ($O(N^2 R)$ oracle) |
 
 ## Project Layout
 
