@@ -28,6 +28,7 @@ import torch.nn.functional as F
 from lifted_attention.experiment import build_model_and_config, open_contour_run
 from lifted_attention.flops import ModelCost, solve_matched_d_ff
 from lifted_attention.lifting import UnifiedBilinearAffine
+from lifted_attention.train_lm import partition_weight_decay_params
 from lifted_attention.synthetic import (
     SyntheticDataset,
     SyntheticTaskConfig,
@@ -175,10 +176,13 @@ def train_synthetic_run(
     d_ff = int(model.config.params["d_ff"])
     model = model.to(device)
 
+    decay, no_decay = partition_weight_decay_params(model)
     optimizer = torch.optim.AdamW(
-        model.parameters(),
+        [
+            {"params": [p for _, p in decay], "weight_decay": train_cfg.weight_decay},
+            {"params": [p for _, p in no_decay], "weight_decay": 0.0},
+        ],
         lr=train_cfg.lr,
-        weight_decay=train_cfg.weight_decay,
     )
     train_gen = torch.Generator().manual_seed(train_cfg.seed + 17)
 

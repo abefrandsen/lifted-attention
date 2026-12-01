@@ -299,3 +299,22 @@ def test_rope_preserves_causality() -> None:
         PreAggNonlinearAttention(d_model=32, n_heads=4, rank=4, zero_init_t3=False, causal=True, use_rope=True).eval(),
     ]:
         assert torch.allclose(mod(x1)[:, :5, :], mod(x2)[:, :5, :], atol=1e-5)
+
+
+def test_pad_qk_for_flash_is_mathematically_exact() -> None:
+    """Zero-padding Q/K to match expanded V width with explicit 1/sqrt(head_dim) scale
+    must produce identical outputs to unpadded mismatched-dim SDPA."""
+    torch.manual_seed(33)
+    x = torch.randn(2, 10, 32)
+    m_pad = LiftedValueAttention(
+        d_model=32, n_heads=4, rank=5, lifting_type="chebyshev",
+        lifting_kwargs={"degree": 2}, zero_init_t3=False, causal=True,
+    ).eval()
+    m_raw = LiftedValueAttention(
+        d_model=32, n_heads=4, rank=5, lifting_type="chebyshev",
+        lifting_kwargs={"degree": 2}, zero_init_t3=False, causal=True,
+    ).eval()
+    m_raw.load_state_dict(m_pad.state_dict())
+    m_pad.pad_qk_for_flash = True
+    m_raw.pad_qk_for_flash = False
+    assert torch.allclose(m_pad(x), m_raw(x), atol=1e-5)

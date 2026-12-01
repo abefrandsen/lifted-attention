@@ -9,12 +9,14 @@ import torch
 from contour import ContourGraph, compare_runs, find_check_issues
 
 from lifted_attention.data_lm import TokenBinDataset, write_uint16_bin
+from lifted_attention.experiment import build_model_and_config
 from lifted_attention.train_lm import (
     DEFAULT_CONTOUR_ROOT,
     DEFAULT_LM_YAML,
     LMTrainConfig,
     default_lm_variant_specs,
     format_lm_results_table,
+    partition_weight_decay_params,
     run_lm_suite,
 )
 
@@ -112,3 +114,29 @@ def test_lm_suite_flops_matched_contour_and_checkpoint_cpu_smoke(tmp_path: Path)
     assert "verdict" in diff
     issues = find_check_issues(graph)
     assert not issues, f"Unexpected Contour check issues: {issues}"
+
+
+def test_weight_decay_excludes_gates_biases_and_basis_params() -> None:
+    """Verify AdamW weight decay never hits gamma_logit, beta, biases, frequencies, or basis weights."""
+    specs = [
+        ("ResGatedV", ["params.attn_type=ResGatedVMHA"]),
+        ("PostAgg", ["params.attn_type=PostAggGatedAttention", "params.attn_params.rank=4"]),
+        ("Poly", ["params.attn_type=LiftedValueAttention", "params.attn_params.rank=4", "params.attn_params.lifting_type=polynomial"]),
+        ("Cheb", ["params.attn_type=LiftedValueAttention", "params.attn_params.rank=4", "params.attn_params.lifting_type=chebyshev"]),
+        ("Fourier", ["params.attn_type=LiftedValueAttention", "params.attn_params.rank=4", "params.attn_params.lifting_type=fourier"]),
+        ("Neural", ["params.attn_type=LiftedValueAttention", "params.attn_params.rank=4", "params.attn_params.lifting_type=neural"]),
+    ]
+    forbidden_decay_leaves = {
+        "gamma_logit", "bias", "beta", "poly_weights", "core", "query_bias",
+        "omega", "phase", "weights", "b_psi", "b_xi",
+    }
+    common = ["params.vocab_size=64", "params.max_seq_len=32", "params.d_model=32", "params.n_heads=4", "params.n_layers=1", "params.d_ff=64"]
+    for label, ov in specs:
+        model, _, _ = build_model_and_config(DEFAULT_LM_YAML, overrides=[*common, *ov], seq_len=32)
+        decay, no_decay = partition_weight_decay_params(model)
+        decay_leaves = {name.rsplit(".", 1)[-1] for name, _ in decay}
+        no_decay_leaves = {name.rsplit(".", 1)[-1] for name, _ in no_decay}
+        overlap = decay_leaves & forbidden_decay_leaves
+        assert not overlap, f"{label}: non-matrix params leaked into weight decay: {overlap}"
+        assert "weight" in decay_leaves, f"{label}: Linear weights missing from decay group"
+        assert no_decay_leaves, f"{label}: no_decay group unexpectedly empty"

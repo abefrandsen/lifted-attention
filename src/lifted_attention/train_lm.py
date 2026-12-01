@@ -106,20 +106,44 @@ def _lr_multiplier(step: int, total_steps: int, warmup_steps: int, min_ratio: fl
     return min_ratio + (1.0 - min_ratio) * cosine
 
 
-def _build_adamw(model: nn.Module, cfg: LMTrainConfig, device: torch.device) -> torch.optim.AdamW:
-    """Configure AdamW with weight decay only on 2D+ weight tensors."""
-    decay_params: list[nn.Parameter] = []
-    no_decay_params: list[nn.Parameter] = []
-    for p in model.parameters():
+_DECAY_EXPLICIT_LEAF_NAMES = frozenset({"t1", "t2", "t3", "w_psi", "w_xi"})
+
+
+def partition_weight_decay_params(
+    model: nn.Module,
+) -> tuple[list[tuple[str, nn.Parameter]], list[tuple[str, nn.Parameter]]]:
+    """Partition trainable parameters into `(decay, no_decay)` lists.
+
+    Only linear projection weight matrices (`nn.Linear.weight`) and explicit low-rank
+    factor/lifting weight matrices (`t1`, `t2`, `t3`, `w_psi`, `w_xi`) receive weight
+    decay. Gates (`gamma_logit`, `beta`), biases (`bias`, `b_psi`, `b_xi`, `query_bias`),
+    basis/frequency scalars (`poly_weights`, `core`, `omega`, `phase`, `weights`),
+    norms, and embeddings are excluded.
+    """
+    linear_weight_ids: set[int] = set()
+    for mod in model.modules():
+        if isinstance(mod, nn.Linear) and mod.weight.requires_grad:
+            linear_weight_ids.add(id(mod.weight))
+
+    decay: list[tuple[str, nn.Parameter]] = []
+    no_decay: list[tuple[str, nn.Parameter]] = []
+    for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
-        if p.ndim >= 2:
-            decay_params.append(p)
+        leaf = name.rsplit(".", 1)[-1]
+        if id(p) in linear_weight_ids or leaf in _DECAY_EXPLICIT_LEAF_NAMES:
+            decay.append((name, p))
         else:
-            no_decay_params.append(p)
+            no_decay.append((name, p))
+    return decay, no_decay
+
+
+def _build_adamw(model: nn.Module, cfg: LMTrainConfig, device: torch.device) -> torch.optim.AdamW:
+    """Configure AdamW with weight decay restricted to projection/factor weight matrices."""
+    decay, no_decay = partition_weight_decay_params(model)
     groups = [
-        {"params": decay_params, "weight_decay": cfg.weight_decay},
-        {"params": no_decay_params, "weight_decay": 0.0},
+        {"params": [p for _, p in decay], "weight_decay": cfg.weight_decay},
+        {"params": [p for _, p in no_decay], "weight_decay": 0.0},
     ]
     use_fused = device.type == "cuda"
     return torch.optim.AdamW(
@@ -128,6 +152,39 @@ def _build_adamw(model: nn.Module, cfg: LMTrainConfig, device: torch.device) -> 
         betas=(cfg.beta1, cfg.beta2),
         fused=use_fused,
     )
+
+
+def detect_sdpa_backends(
+    device: torch.device,
+    *,
+    dtype: torch.dtype,
+    head_dim: int,
+    v_dim: int,
+    seq_len: int = 64,
+    causal: bool = True,
+) -> list[str]:
+    """Probe which PyTorch SDPA backends can execute `(head_dim, v_dim)` on `device`."""
+    if device.type != "cuda":
+        return ["CPU_SDPA"]
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    q = torch.randn(1, 1, seq_len, head_dim, device=device, dtype=dtype)
+    k = torch.randn(1, 1, seq_len, head_dim, device=device, dtype=dtype)
+    v = torch.randn(1, 1, seq_len, v_dim, device=device, dtype=dtype)
+    available: list[str] = []
+    for backend in (
+        SDPBackend.FLASH_ATTENTION,
+        SDPBackend.CUDNN_ATTENTION,
+        SDPBackend.EFFICIENT_ATTENTION,
+        SDPBackend.MATH,
+    ):
+        try:
+            with sdpa_kernel(backend):
+                F.scaled_dot_product_attention(q, k, v, is_causal=causal)
+            available.append(backend.name)
+        except RuntimeError:
+            pass
+    return available
 
 
 def _autocast_ctx(device: torch.device, precision: str) -> contextlib.AbstractContextManager[Any]:
@@ -207,6 +264,30 @@ def train_lm_run(
     )
     d_ff = int(model.config.params["d_ff"])
     model = model.to(device)
+
+    if verbose and device.type == "cuda":
+        amp_dtype = (
+            torch.bfloat16
+            if train_cfg.precision == "bf16"
+            else (torch.float16 if train_cfg.precision == "fp16" else torch.float32)
+        )
+        head_dim = int(model.config.params["d_model"]) // int(model.config.params["n_heads"])
+        # Probe effective SDPA dims (with pad_qk_for_flash=True, Q/K pad to match V)
+        v_dim = head_dim
+        for mod in model.modules():
+            if hasattr(mod, "lifting") and hasattr(mod.lifting, "lifted_dim"):
+                v_dim = ((head_dim + int(mod.lifting.lifted_dim) + 7) // 8) * 8
+                break
+            if hasattr(mod, "rank") and mod.__class__.__name__ == "PostAggGatedAttention":
+                v_dim = ((head_dim + int(mod.rank) + 7) // 8) * 8
+                break
+        backends = detect_sdpa_backends(
+            device, dtype=amp_dtype, head_dim=v_dim, v_dim=v_dim
+        )
+        print(
+            f"  [{name}] CUDA SDPA backends (effective d_qk=d_v={v_dim}): {backends}",
+            flush=True,
+        )
 
     compiled_model: nn.Module = (
         torch.compile(model) if train_cfg.compile_model else model

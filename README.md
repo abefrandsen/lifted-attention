@@ -12,6 +12,10 @@ $$o_j = \sum_{i=1}^N \alpha_{ji} v_i + T_3 \sum_{i=1}^N \alpha_{ji}\,\phi\big(\m
 
 To recover standard Tensor-Core **FlashAttention** without materializing an $O(N^2 R)$ tensor, **LAttenT** approximates $\phi(\mathrm{int}(a, b)) \approx \langle \xi(a), \psi(b) \rangle$ using a finite-rank separable feature map (Polynomial, Chebyshev, Fourier, or learned Neural feature maps), concatenating $[v_i, \psi(b_i)]$ into a single `scaled_dot_product_attention` call. See [docs/motivation.md](docs/motivation.md) for the full derivation.
 
+**Systems notes:**
+- **FlashAttention-2 compatibility (`pad_qk_for_flash=True`):** Because FlashAttention-2 requires $d_{qk} = d_v$ (and multiple-of-8 head dims), `BaseAttention._sdpa` automatically zero-pads $q, k$ to match the expanded $[v_i, \psi(b_i)]$ width while preserving exact $1/\sqrt{d_{\mathrm{head}}}$ scaling — avoiding silent fallbacks to slower SDPA backends on Ampere/Blackwell GPUs.
+- **Zero extra KV-cache footprint at inference:** With the default `value_source="key"`, $\psi(b_i) = \psi(T_2 k_i)$ is a pure function of the already-cached key $k_i$ and can be recomputed on-the-fly during decoding without expanding the KV cache.
+
 ### Controlled Comparison Ladder
 
 All variants share a single Confluence `DictModule` config and are automatically matched on analytical forward FLOPs/token (or parameter count) by solving `d_ff`:

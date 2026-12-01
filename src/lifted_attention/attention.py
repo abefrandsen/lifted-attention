@@ -38,6 +38,7 @@ class BaseAttention(nn.Module):
         bias: bool = False,
         use_rope: bool = False,
         rope_theta: float = 10000.0,
+        pad_qk_for_flash: bool = True,
     ) -> None:
         super().__init__()
         if d_model % n_heads != 0:
@@ -53,6 +54,7 @@ class BaseAttention(nn.Module):
         self.causal = causal
         self.use_rope = use_rope
         self.rope_theta = rope_theta
+        self.pad_qk_for_flash = pad_qk_for_flash
 
         self.qkv = nn.Linear(d_model, 3 * d_model, bias=bias)
         self.out_proj = nn.Linear(d_model, d_model, bias=bias)
@@ -121,6 +123,25 @@ class BaseAttention(nn.Module):
     ) -> torch.Tensor:
         q, k = self._apply_rope(q, k)
         drop_p = self.dropout if self.training else 0.0
+
+        # FlashAttention-2 requires d_qk == d_v (and multiple-of-8 head dim).
+        # When V is expanded with lifted features (d_v > d_qk), zero-pad Q and K
+        # to match d_v (rounded up to a multiple of 8) while preserving exact
+        # 1 / sqrt(head_dim) scaling so FlashAttention-2 runs natively without
+        # silently falling back to slower backends.
+        d_qk = q.size(-1)
+        d_v = v.size(-1)
+        scale = 1.0 / math.sqrt(self.head_dim)
+        if self.pad_qk_for_flash and d_qk != d_v:
+            target_d = ((max(d_qk, d_v) + 7) // 8) * 8
+            if d_qk < target_d:
+                q = F.pad(q, (0, target_d - d_qk))
+                k = F.pad(k, (0, target_d - d_qk))
+            if d_v < target_d:
+                v = F.pad(v, (0, target_d - d_v))
+        else:
+            target_d = d_v
+
         if attn_mask is not None:
             if self.causal:
                 seq = q.size(-2)
@@ -133,12 +154,17 @@ class BaseAttention(nn.Module):
                     mask = attn_mask.masked_fill(~causal_mask, float("-inf"))
             else:
                 mask = attn_mask
-            return F.scaled_dot_product_attention(
-                q, k, v, attn_mask=mask, dropout_p=drop_p, is_causal=False
+            out = F.scaled_dot_product_attention(
+                q, k, v, attn_mask=mask, dropout_p=drop_p, is_causal=False, scale=scale
             )
-        return F.scaled_dot_product_attention(
-            q, k, v, attn_mask=None, dropout_p=drop_p, is_causal=self.causal
-        )
+        else:
+            out = F.scaled_dot_product_attention(
+                q, k, v, attn_mask=None, dropout_p=drop_p, is_causal=self.causal, scale=scale
+            )
+
+        if target_d != d_v:
+            out = out[..., :d_v]
+        return out
 
     def flops_per_token(self, seq_len: int) -> float:
         """Analytical forward FLOPs per token for standard MHA."""
