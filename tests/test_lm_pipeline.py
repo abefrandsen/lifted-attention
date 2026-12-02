@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -99,8 +100,20 @@ def test_lm_suite_flops_matched_contour_and_checkpoint_cpu_smoke(tmp_path: Path)
         assert r.final_val_ppl > 1.0
         assert r.tokens_seen == train_cfg.steps * train_cfg.batch_size * train_cfg.grad_accum_steps * train_cfg.seq_len
 
-    # Checkpoints saved
+    # Checkpoints and per-step JSONL metrics logs saved
     assert len(list(ckpt_dir.glob("*.pt"))) == len(specs)
+    metrics_files = sorted(ckpt_dir.glob("*.metrics.jsonl"))
+    assert len(metrics_files) == len(specs)
+    sample_records = [
+        json.loads(line)
+        for line in metrics_files[0].read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert sample_records, "Expected at least one JSONL metrics record"
+    last_rec = sample_records[-1]
+    assert last_rec["step"] == train_cfg.steps
+    assert "train_loss" in last_rec and "train_loss_window" in last_rec
+    assert "val_loss" in last_rec and "val_ppl" in last_rec
 
     table = format_lm_results_table(results)
     assert "VanillaMHA" in table

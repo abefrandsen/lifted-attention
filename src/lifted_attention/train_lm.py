@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import gc
+import json
 import math
 import re
 import time
@@ -326,20 +327,34 @@ def train_lm_run(
     final_val_loss = float("inf")
     tokens_seen = 0
 
-    with TokenBinDataset(train_bin) as train_ds, TokenBinDataset(val_bin) as val_ds:
+    safe_name = re.sub(r"[^a-zA-Z0-9_.-]+", "_", name)
+    metrics_path: Path | None = None
+    if train_cfg.checkpoint_dir is not None:
+        ckpt_dir = Path(train_cfg.checkpoint_dir)
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        metrics_path = ckpt_dir / f"{safe_name}.metrics.jsonl"
+
+    with (
+        TokenBinDataset(train_bin) as train_ds,
+        TokenBinDataset(val_bin) as val_ds,
+        (metrics_path.open("w", encoding="utf-8") if metrics_path is not None else contextlib.nullcontext()) as metrics_fp,
+    ):
         train_gen = torch.Generator().manual_seed(train_cfg.seed + 1337)
 
         def _loop(contour_run: Any | None) -> tuple[float, float]:
             nonlocal best_val_loss, final_train_loss, final_val_loss, tokens_seen
 
             t0 = time.perf_counter()
+            window_loss_sum = 0.0
+            window_loss_cnt = 0
             compiled_model.train()
             for step in range(train_cfg.steps):
                 lr_mult = _lr_multiplier(
                     step, train_cfg.steps, train_cfg.warmup_steps, train_cfg.min_lr_ratio
                 )
+                current_lr = train_cfg.lr * lr_mult
                 for pg in optimizer.param_groups:
-                    pg["lr"] = train_cfg.lr * lr_mult
+                    pg["lr"] = current_lr
 
                 optimizer.zero_grad(set_to_none=True)
                 accum_loss = 0.0
@@ -363,10 +378,13 @@ def train_lm_run(
                         scaled_loss.backward()
                     accum_loss += float(loss.item()) / float(train_cfg.grad_accum_steps)
 
+                grad_norm_t: torch.Tensor | None = None
                 if train_cfg.grad_clip > 0:
                     if use_scaler:
                         scaler.unscale_(optimizer)
-                    torch.nn.utils.clip_grad_norm_(model.parameters(), train_cfg.grad_clip)
+                    grad_norm_t = torch.nn.utils.clip_grad_norm_(
+                        model.parameters(), train_cfg.grad_clip
+                    )
 
                 if use_scaler:
                     scaler.step(optimizer)
@@ -375,39 +393,87 @@ def train_lm_run(
                     optimizer.step()
 
                 final_train_loss = accum_loss
+                window_loss_sum += accum_loss
+                window_loss_cnt += 1
                 tokens_seen += tokens_per_step
 
-                if verbose and train_cfg.log_interval > 0 and (step + 1) % train_cfg.log_interval == 0:
-                    elapsed_so_far = max(1e-6, time.perf_counter() - t0)
-                    print(
-                        f"  [{name}] step {step + 1}/{train_cfg.steps} "
-                        f"train_loss={final_train_loss:.4f} "
-                        f"tok/s={tokens_seen / elapsed_so_far:,.0f}",
-                        flush=True,
-                    )
-
                 is_last = step == train_cfg.steps - 1
-                if (train_cfg.eval_interval > 0 and (step + 1) % train_cfg.eval_interval == 0) or is_last:
-                    val_loss = evaluate_lm(
-                        compiled_model,
-                        val_ds,
-                        batch_size=train_cfg.batch_size,
-                        seq_len=train_cfg.seq_len,
-                        max_batches=train_cfg.val_batches,
-                        device=device,
-                        precision=train_cfg.precision,
-                    )
-                    final_val_loss = val_loss
-                    if val_loss < best_val_loss:
-                        best_val_loss = val_loss
+                should_log = (
+                    train_cfg.log_interval > 0 and (step + 1) % train_cfg.log_interval == 0
+                )
+                should_eval = (
+                    train_cfg.eval_interval > 0 and (step + 1) % train_cfg.eval_interval == 0
+                ) or is_last
 
-                    if contour_run is not None:
-                        contour_run.track(
-                            final_train_loss, name="loss", context={"subset": "train"}, step=step + 1
+                if should_log or should_eval:
+                    elapsed_so_far = max(1e-6, time.perf_counter() - t0)
+                    tps_so_far = float(tokens_seen) / elapsed_so_far
+                    window_train_loss = window_loss_sum / max(1, window_loss_cnt)
+                    window_loss_sum = 0.0
+                    window_loss_cnt = 0
+
+                    record: dict[str, Any] = {
+                        "variant": name,
+                        "step": step + 1,
+                        "tokens_seen": tokens_seen,
+                        "elapsed_sec": round(elapsed_so_far, 3),
+                        "tok_per_sec": round(tps_so_far, 1),
+                        "lr": current_lr,
+                        "train_loss": round(final_train_loss, 6),
+                        "train_loss_window": round(window_train_loss, 6),
+                    }
+                    if grad_norm_t is not None:
+                        record["grad_norm"] = round(float(grad_norm_t.item()), 6)
+
+                    if verbose and should_log:
+                        print(
+                            f"  [{name}] step {step + 1}/{train_cfg.steps} "
+                            f"train_loss={final_train_loss:.4f} "
+                            f"(win={window_train_loss:.4f}) "
+                            f"tok/s={tps_so_far:,.0f}",
+                            flush=True,
                         )
-                        contour_run.track(
-                            val_loss, name="loss", context={"subset": "val"}, step=step + 1
+
+                    if should_eval:
+                        val_loss = evaluate_lm(
+                            compiled_model,
+                            val_ds,
+                            batch_size=train_cfg.batch_size,
+                            seq_len=train_cfg.seq_len,
+                            max_batches=train_cfg.val_batches,
+                            device=device,
+                            precision=train_cfg.precision,
                         )
+                        final_val_loss = val_loss
+                        if val_loss < best_val_loss:
+                            best_val_loss = val_loss
+                        val_ppl = math.exp(min(val_loss, 20.0))
+                        gamma_step = _extract_gamma_mean(model)
+
+                        record["val_loss"] = round(val_loss, 6)
+                        record["val_ppl"] = round(val_ppl, 4)
+                        if gamma_step is not None:
+                            record["gamma_mean"] = round(gamma_step, 6)
+
+                        if verbose:
+                            g_note = f" gamma={gamma_step:.3f}" if gamma_step is not None else ""
+                            print(
+                                f"  [{name}] eval step {step + 1}/{train_cfg.steps} "
+                                f"val_loss={val_loss:.4f} (ppl={val_ppl:.2f}){g_note}",
+                                flush=True,
+                            )
+
+                        if contour_run is not None:
+                            contour_run.track(
+                                final_train_loss, name="loss", context={"subset": "train"}, step=step + 1
+                            )
+                            contour_run.track(
+                                val_loss, name="loss", context={"subset": "val"}, step=step + 1
+                            )
+
+                    if metrics_fp is not None:
+                        metrics_fp.write(json.dumps(record) + "\n")
+                        metrics_fp.flush()
 
             if device.type == "cuda":
                 torch.cuda.synchronize()
