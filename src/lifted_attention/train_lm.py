@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import gc
 import math
 import re
 import time
@@ -289,9 +290,13 @@ def train_lm_run(
             flush=True,
         )
 
-    compiled_model: nn.Module = (
-        torch.compile(model) if train_cfg.compile_model else model
-    )
+    if train_cfg.compile_model:
+        # Reset Dynamo's per-code-object cache between variants so consecutive DictModule
+        # architectures don't share DictModule.forward's recompile_limit and fall back to eager.
+        torch.compiler.reset()
+        compiled_model: nn.Module = torch.compile(model)
+    else:
+        compiled_model = model
     optimizer = _build_adamw(model, train_cfg, device)
     use_scaler = device.type == "cuda" and train_cfg.precision == "fp16"
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
@@ -439,6 +444,11 @@ def train_lm_run(
             {"model_state_dict": model.state_dict(), "name": name, "d_ff": d_ff},
             ckpt_dir / f"{safe_name}.pt",
         )
+
+    del compiled_model, model, optimizer, scaler
+    if device.type == "cuda":
+        gc.collect()
+        torch.cuda.empty_cache()
 
     return LMTrainResult(
         name=name,
