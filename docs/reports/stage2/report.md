@@ -2,24 +2,23 @@
 
 ## Integrity Banner
 - **Claims:** 3 total (0 `human_verified`, 3 `agent_audited`, 0 `draft`)
-- **Evidence hygiene (load-bearing):** 0 stale | 13 dirty | 13 exploratory | 0 check issue(s)
+- **Evidence hygiene (load-bearing):** 0 stale | 17 dirty | 17 exploratory | 0 check issue(s)
 - **Warnings:**
-  - Uncommitted code (`code.dirty: true`) on load-bearing evidence: run_20261201_50f8e0e7, run_20261201_6d2c78a8, run_20261201_775b70cf, run_20261201_8321096e, run_20261201_a7d097f5, run_20261201_d8b3a486, run_20261201_df3272aa, run_20261201_fc86b006, run_20261202_a4c083a4, run_20261202_b4d70b63, run_20261203_0df14740, run_20261203_58d14520, run_20261203_92ac2a47.
-  - Exploratory load-bearing evidence included: run_20261201_50f8e0e7, run_20261201_6d2c78a8, run_20261201_775b70cf, run_20261201_8321096e, run_20261201_a7d097f5, run_20261201_d8b3a486, run_20261201_df3272aa, run_20261201_fc86b006, run_20261202_a4c083a4, run_20261202_b4d70b63, run_20261203_0df14740, run_20261203_58d14520, run_20261203_92ac2a47.
+  - Uncommitted code (`code.dirty: true`) on load-bearing evidence: run_20261201_50f8e0e7, run_20261201_6d2c78a8, run_20261201_775b70cf, run_20261201_8321096e, run_20261201_a7d097f5, run_20261201_d8b3a486, run_20261201_df3272aa, run_20261201_fc86b006, run_20261202_a4c083a4, run_20261202_b4d70b63, run_20261203_0df14740, run_20261203_448a9655, run_20261203_58d14520, run_20261203_92ac2a47, run_20261203_cdc24196, run_20261203_e784c904, run_20261203_f7ce51a6.
+  - Exploratory load-bearing evidence included: run_20261201_50f8e0e7, run_20261201_6d2c78a8, run_20261201_775b70cf, run_20261201_8321096e, run_20261201_a7d097f5, run_20261201_d8b3a486, run_20261201_df3272aa, run_20261201_fc86b006, run_20261202_a4c083a4, run_20261202_b4d70b63, run_20261203_0df14740, run_20261203_448a9655, run_20261203_58d14520, run_20261203_92ac2a47, run_20261203_cdc24196, run_20261203_e784c904, run_20261203_f7ce51a6.
 
 ## Goal: LAttenT — Nonlinear Pairwise & Feature-Map Lifted Value Attention (`goal_lifted_attention` — active)
 > Determine whether making Transformer value vectors nonlinearly adaptive to $(q_j, k_i)$ pairs—either via exact pre-aggregation $\sum_i \alpha_{ji}\phi(\text{int}(a_j, b_i))$ or FlashAttention-native separable feature-map lifting $\langle \xi(a_j), \sum_i \alpha_{ji}\psi(b_i)\rangle$—improves quality over **parameter- and FLOPs-matched** Vanilla MHA, GatedV (`SiLU(v_i)`), and Post-Aggregation Query-Gated Attention.
 
 **Open Questions:**
-- Does `PostAggGated`'s `-0.0081` nat gain over `VanillaMHA` hold across multiple seeds, tuned LR, and larger model/token scales?
+- Does `PostAggGated`'s `-0.0081` nat gain over `VanillaMHA` hold across multiple seeds, tuned LR, and larger model/token scales — and does scaling `PostAggGated` rank (`rank=16, 32`) push the win further?
 - At longer sequence lengths (`seq_len=2048–4096`, where attention is more diffuse), do higher-moment `Lifted-*` or exact `PreAgg-*` surpass `PostAggGated`?
-- Does `value_source: value` or `value_source: input` (vs. `key`) unlock gains for `PostAggGated` / `Lifted-*`?
 - Why did `Lifted-Neural(M=4)` surge to `-0.015` nats ahead of `VanillaMHA` at step 1,000 before giving back its lead — FFN capacity (`d_ff=1408` vs. `1472`), optimization/LR, or regularization?
 - On Stage 1 synthetics, does multi-seed confirmation and a high-rank non-separable pairwise task cleanly separate `PreAgg-*` from `GatedV-SiLU`?
 
 ## Claim: Lifted-Attention lowers validation loss on small-scale language modeling at matched parameters and FLOPs vs. Vanilla MHA and Post-Agg Query-Gating (`clm_lifted_improves_lm`)
 **Status:** `active` | `agent_audited`
-**Audit Note:** Audited all 8 Stage 2 FineWeb-Edu LM runs, checkpoints, and ana_20261203_3d1a55a2: accurately records refutation of Lifted/PreAgg > PostAgg at seq_len=512, PostAggGated -0.0081 nat win, and FlashAttention 2.3-2.4x speedup.
+**Audit Note:** Audited all 12 Stage 2 FineWeb-Edu LM runs (8-variant ladder + 2x3 value_source ablation), checkpoints, ana_20261203_3d1a55a2, and ana_20261203_243a43ba.
 
 **Hypothesis:** Natural language modeling requires both diffuse context aggregation and conditional feature extraction from attended tokens. Providing query-adaptive nonlinear value lifting on top of standard $v_i$ should improve next-token prediction per FLOP once trained on a real LM corpus.
 
@@ -31,8 +30,8 @@
 
 Full 8-variant FLOPs-matched FineWeb-Edu LM sweep (5,000 steps = 327.7M tokens, `seq_len=512`, ~77–79M params, bf16, `torch.compile`, NVIDIA L4, commit `64065b2`) summarized in [[ana_20261203_3d1a55a2]]:
 - **Holds (narrowly — query-adaptive values beat VanillaMHA, and lifting matches Pre-Agg at 2.3–2.4× speed):** Query-adaptive value gating via `PostAggGated` ([[run_20261202_a4c083a4]], `val_loss=3.9444`, PPL `51.65`) beats `VanillaMHA` ([[run_20261202_1d255709]], `3.9526`, PPL `52.07`) by `-0.0081` nats (`-0.42` PPL) despite fewer params (`78.1M` vs. `78.8M`) and fewer FLOPs/tok (`113.6M` vs. `114.5M`), at 91.8% Vanilla throughput (`60.2k` vs. `65.6k tok/s`). FlashAttention-native `Lifted-Cheb(d=2)` (`3.9526`, `57.7k tok/s`) and `Lifted-Neural(M=4)` (`3.9538`, `58.7k tok/s`) match exact `PreAgg-SiLU`/`PreAgg-ReLU` (`3.9534`) at **2.3–2.4× higher GPU throughput** (`57.7k–58.7k` vs. `24.7k–25.1k tok/s`), and `Lifted-Neural(M=4)` briefly led the entire ladder early (steps 800–1,400, `-0.0150` nats vs. `VanillaMHA` at step 1,000). Additionally, `GatedV-SiLU` ([[run_20261202_5cdc9ca4]], `3.9719`, `+0.0193`) regresses on real LM just as on Stage 1's `copy_and_agg`, while `ResGatedV-SiLU` ([[run_20261202_41b58a38]], `3.9546`) restores copying without improving over `VanillaMHA`.
-- **Breaks (core Lifted/Pre-Agg > PostAgg claim refuted at `seq_len=512`):** Neither FlashAttention-native lifting (`Lifted-Cheb(d=2)` [[run_20261202_b4d70b63]] `3.9526`, `Lifted-Neural(M=4)` [[run_20261203_92ac2a47]] `3.9538`) nor exact $O(N^2 R)$ pre-aggregation (`PreAgg-SiLU` [[run_20261203_58d14520]] `3.9534`, `PreAgg-ReLU` [[run_20261203_0df14740]] `3.9534`) beat `PostAggGated` (`3.9444`) or `VanillaMHA` (`3.9526`) at 5,000 steps. Checkpoint diagnostics confirm the adaptive branches were actively trained (`t3` L2 norm `1.56–2.08` mean) and learned $\gamma$ remained near `0.50` (`0.501–0.504`, std `0.014–0.016`), so the gap is not due to dead branches; rather, first-moment `PostAggGated` captures the query-adaptive value gain at lower SDPA channel cost (retaining `d_ff=1472` vs. `1408` for `Lifted-Neural`/`PreAgg-*`).
-- **Untested / Caveats:** Single seed (`seed=0`), shared LR (`6e-4`), short context (`seq_len=512`), `rank=8`, and `value_source="key"`. Still untested whether longer contexts (`seq_len=2048–4096`, where attention is more diffuse), larger scale, `value_source="value"`, or multi-seed/LR sweeps separate `Lifted-*`/`PreAgg-*` from `PostAggGated`.
+- **Breaks (core Lifted/Pre-Agg > PostAgg claim refuted at `seq_len=512` across all `value_source` modes):** Neither FlashAttention-native lifting (`Lifted-Cheb(d=2)` [[run_20261202_b4d70b63]] `3.9526`, `Lifted-Neural(M=4)` [[run_20261203_92ac2a47]] `3.9538`) nor exact $O(N^2 R)$ pre-aggregation (`PreAgg-SiLU` [[run_20261203_58d14520]] `3.9534`, `PreAgg-ReLU` [[run_20261203_0df14740]] `3.9534`) beat `PostAggGated` (`3.9444`) or `VanillaMHA` (`3.9526`) at 5,000 steps. Checkpoint diagnostics confirm the adaptive branches were actively trained (`t3` L2 norm `1.56–2.08` mean) and learned $\gamma$ remained near `0.50` (`0.501–0.504`, std `0.014–0.016`), so the gap is not due to dead branches; rather, first-moment `PostAggGated` captures the query-adaptive value gain at lower SDPA channel cost (retaining `d_ff=1472` vs. `1408` for `Lifted-Neural`/`PreAgg-*`). A follow-up 2×3 `value_source` ablation ([[ana_20261203_243a43ba]]) confirmed this is **not** a `k_i` bottleneck: zero-extra-cache `key` and `value` match within `0.0001` nats (`PostAggGated`: [[run_20261202_a4c083a4]] `3.9444` vs. [[run_20261203_448a9655]] `3.9445`; `Lifted-Cheb(d=2)`: [[run_20261202_b4d70b63]] `3.9526` vs. [[run_20261203_e784c904]] `3.9525`) and slightly outperform full-hidden-state `input` ([[run_20261203_f7ce51a6]] `3.9460` and [[run_20261203_cdc24196]] `3.9540`).
+- **Untested / Caveats:** Single seed (`seed=0`), shared LR (`6e-4`), short context (`seq_len=512`), and `rank=8`. Still untested whether longer contexts (`seq_len=2048–4096`, where attention is more diffuse), larger scale, `PostAggGated` rank scaling (`rank=16, 32`), or multi-seed/LR sweeps separate `Lifted-*`/`PreAgg-*` from `PostAggGated`.
 
 | Relation | ID | Type / Control | Outcome / Summary | GPU hr |
 | :--- | :--- | :--- | :--- | :--- |
@@ -41,7 +40,12 @@ Full 8-variant FLOPs-matched FineWeb-Edu LM sweep (5,000 steps = 327.7M tokens, 
 | `contradicts` | `run_20261203_92ac2a47` | run (`exploratory`) | sys/flops_per_tok: -4.649e+05 [marginal]; sys/params: -7.542e+05; sys/tok_per_sec: +1057 [marginal]; train/loss: +0.002924; val/loss: +0.001252 [neutral] (flags: code_dirty) | 1.549572 |
 | `contradicts` | `run_20261203_58d14520` | run (`exploratory`) | sys/flops_per_tok: -5.304e+05 [marginal]; sys/params: -7.9e+05; sys/tok_per_sec: -3.297e+04 [regression]; train/loss: +0.00062; val/loss: +0.0008 [neutral] (flags: code_dirty) | 3.683663 |
 | `contradicts` | `run_20261203_0df14740` | run (`exploratory`) | sys/flops_per_tok: -5.304e+05 [marginal]; sys/params: -7.9e+05; sys/tok_per_sec: -3.256e+04 [regression]; train/loss: +0.001403; val/loss: +0.000851 [neutral] (flags: code_dirty) | 3.62312 |
+| `contradicts` | `run_20261203_448a9655` | run (`exploratory`) | sys/params=78095872.0, sys/flops_per_tok=113601536.0, train/loss=3.880192, val/loss=3.944535, sys/tok_per_sec=60419.982786 | 1.506515 |
+| `contradicts` | `run_20261203_e784c904` | run (`exploratory`) | sys/flops_per_tok: +5.274e+05 [neutral]; sys/params: +3584; sys/tok_per_sec: -2642 [neutral]; train/loss: +0.006605; val/loss: +0.007957 [regression] (flags: code_changed, code_dirty) | 1.57541 |
+| `contradicts` | `run_20261203_f7ce51a6` | run (`exploratory`) | sys/params=78325248.0, sys/flops_per_tok=114060288.0, train/loss=3.88013, val/loss=3.946034, sys/tok_per_sec=60605.531057 | 1.501902 |
+| `contradicts` | `run_20261203_cdc24196` | run (`exploratory`) | sys/flops_per_tok: +5.274e+05 [neutral]; sys/params: +3584; sys/tok_per_sec: -3085 [regression]; train/loss: +0.006926; val/loss: +0.007917 [regression] (flags: code_changed, code_dirty) | 1.582463 |
 | `qualifies` | `ana_20261203_3d1a55a2` | analysis (`exploratory`) | Across all 8 FLOPs-matched FineWeb-Edu LM runs (5,000 steps, 327.7M tokens, seq_len=512, bf16, L4 GPU): | - |
+| `qualifies` | `ana_20261203_243a43ba` | analysis (`exploratory`) | Across the 2x3 value_source ablation (PostAggGated and Lifted-Cheb(d=2) x key/value/input, 5,000 steps, 327.7M tok): | - |
 
 ## Claim: FlashAttention-native separable feature-map lifting (M <= 4) recovers >=90% of Pre-Agg's gain on smooth pairwise tasks at Vanilla-class throughput (`clm_lifting_matches_preagg`)
 **Status:** `active` | `agent_audited`
@@ -84,11 +88,11 @@ Full 27-run sweep matrix summarized in [[ana_20261201_6c8761e2]] (commit `c17e4a
 | `qualifies` | `ana_20261201_6c8761e2` | analysis (`exploratory`) | Across 27 FLOPs-matched CPU runs (smooth_agg, threshold_agg, copy_and_agg x 9 variants, 500 steps, seed 0): | - |
 
 ## Provenance Appendix
-- **Generated:** `2026-12-03T14:53:55.821595Z` | **Repo commit:** `4e051e5` (dirty=True)
+- **Generated:** `2026-12-03T21:07:58.047245Z` | **Repo commit:** `abdc1af` (dirty=True)
 
 | ID | Type | Status | Commit / Hash | Details |
 | :--- | :--- | :--- | :--- | :--- |
-| `clm_lifted_improves_lm` | claim | active | `66c70248` | verification=agent_audited |
+| `clm_lifted_improves_lm` | claim | active | `3115160e` | verification=agent_audited |
 | `clm_lifting_matches_preagg` | claim | active | `66ff5356` | verification=agent_audited |
 | `clm_preagg_beats_postagg_synthetic` | claim | active | `dcfddc1f` | verification=agent_audited |
 | `run_20261201_04c594e3` | run | final | `c17e4ac` (dirty) | config=runs/configs/run_20261201_04c594e3.yaml, gpu_h=0.001707 |
@@ -124,7 +128,12 @@ Full 27-run sweep matrix summarized in [[ana_20261201_6c8761e2]] (commit `c17e4a
 | `run_20261202_a4c083a4` | run | final | `64065b2` (dirty) | config=runs/configs/run_20261202_a4c083a4.yaml, gpu_h=1.511904 |
 | `run_20261202_b4d70b63` | run | final | `64065b2` (dirty) | config=runs/configs/run_20261202_b4d70b63.yaml, gpu_h=1.577971 |
 | `run_20261203_0df14740` | run | final | `64065b2` (dirty) | config=runs/configs/run_20261203_0df14740.yaml, gpu_h=3.62312 |
+| `run_20261203_448a9655` | run | final | `64065b2` (dirty) | config=runs/configs/run_20261203_448a9655.yaml, gpu_h=1.506515 |
 | `run_20261203_58d14520` | run | final | `64065b2` (dirty) | config=runs/configs/run_20261203_58d14520.yaml, gpu_h=3.683663 |
 | `run_20261203_92ac2a47` | run | final | `64065b2` (dirty) | config=runs/configs/run_20261203_92ac2a47.yaml, gpu_h=1.549572 |
+| `run_20261203_cdc24196` | run | final | `abdc1af` (dirty) | config=runs/configs/run_20261203_cdc24196.yaml, gpu_h=1.582463 |
+| `run_20261203_e784c904` | run | final | `567405e` (dirty) | config=runs/configs/run_20261203_e784c904.yaml, gpu_h=1.57541 |
+| `run_20261203_f7ce51a6` | run | final | `0754156` (dirty) | config=runs/configs/run_20261203_f7ce51a6.yaml, gpu_h=1.501902 |
 | `ana_20261201_6c8761e2` | analysis:analysis | final | `c17e4ac` (dirty) | script=scripts/summarize_synth_sweep.py (tracked, sha=c2f6cc2a18f7a7b0) |
+| `ana_20261203_243a43ba` | analysis:analysis | final | `abdc1af` (dirty) | script=scripts/summarize_vsrc_ablation.py (untracked, sha=8b9ea646c521d37e) |
 | `ana_20261203_3d1a55a2` | analysis:analysis | final | `64065b2` (dirty) | script=scripts/summarize_lm_sweep.py (untracked, sha=45acc4bbe0bacc84) |

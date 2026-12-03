@@ -22,10 +22,10 @@ Success criteria:
 2. **Pre-aggregation & lifting do not beat `PostAggGated` at `seq_len=512`:** `Lifted-Cheb(d=2)` (`3.9526`, `57.7k tok/s`), `Lifted-Neural(M=4)` (`3.9538`, `58.7k tok/s`), `PreAgg-SiLU` (`3.9534`, `24.7k tok/s`), and `PreAgg-ReLU` (`3.9534`, `25.1k tok/s`) all finish essentially tied with `VanillaMHA` (`3.9526`), though FlashAttention-native lifting delivers **2.3–2.4× higher GPU throughput** than exact $O(N^2 R)$ `PreAgg-*` (and `Lifted-Neural(M=4)` led early at steps 800–1,400).
 3. **Destructive `GatedV-SiLU` regresses on real LM** (`3.9719`, `+0.0193` nats, peaking at `+0.073` around step 1,200), directly validating Stage 1's `copy_and_agg` prediction; `ResGatedV-SiLU` (`3.9546`) restores copying with zero net gain over `VanillaMHA`.
 4. **Learned $\gamma$ stays balanced (~0.50):** Across `PostAggGated`, `PreAgg-SiLU`, and `PreAgg-ReLU`, $\gamma$ stayed tightly clustered around `0.501–0.504` (std `0.014–0.016`, range `0.464–0.574`) with active `t3` norms (`1.56–2.08`).
+5. **`value_source` ablation (`key` vs. `value` vs. `input`; [[ana_20261203_243a43ba]]):** Across both `PostAggGated` (`key` `3.9444`, `value` `3.9445`, `input` `3.9460`) and `Lifted-Cheb(d=2)` (`key` `3.9526`, `value` `3.9525`, `input` `3.9540`), zero-extra-KV-cache `key` and `value` match within `0.0001` nats and slightly beat `input` — ruling out a $k_i$ routing/payload bottleneck at `rank=8, head_dim=64` and establishing `value_source="key"` as optimal.
 
 ## Open Questions
-- Does `PostAggGated`'s `-0.0081` nat gain over `VanillaMHA` hold across multiple seeds, tuned LR, and larger model/token scales?
+- Does `PostAggGated`'s `-0.0081` nat gain over `VanillaMHA` hold across multiple seeds, tuned LR, and larger model/token scales — and does scaling `PostAggGated` rank (`rank=16, 32`) push the win further?
 - At longer sequence lengths (`seq_len=2048–4096`, where attention is more diffuse), do higher-moment `Lifted-*` or exact `PreAgg-*` surpass `PostAggGated`?
-- Does `value_source: value` or `value_source: input` (vs. `key`) unlock gains for `PostAggGated` / `Lifted-*`?
 - Why did `Lifted-Neural(M=4)` surge to `-0.015` nats ahead of `VanillaMHA` at step 1,000 before giving back its lead — FFN capacity (`d_ff=1408` vs. `1472`), optimization/LR, or regularization?
 - On Stage 1 synthetics, does multi-seed confirmation and a high-rank non-separable pairwise task cleanly separate `PreAgg-*` from `GatedV-SiLU`?
