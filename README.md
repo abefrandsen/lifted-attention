@@ -2,6 +2,30 @@
 
 Exploring **query-adaptive nonlinear value attention** in Transformers, comparing FlashAttention-native separable feature-map lifting against exact $O(N^2 R)$ pre-aggregation and FLOPs/parameter-matched baselines.
 
+## Headline Findings
+
+> Full evidence-grounded synthesis (35 runs, 2 tracked analyses, 3 `agent_audited` claims): **[Stage 2 Research Report](docs/reports/stage2/report.md)**.
+
+1. **Query-adaptive value gating (`PostAggGated`) wins on FineWeb-Edu LM:** Across an 8-variant FLOPs-matched RoPE LM sweep (5,000 steps = 327.7M tokens, `seq_len=512`, ~78M params, bf16 on NVIDIA L4), `PostAggGated` reaches **`val_loss = 3.9444` (PPL `51.65`)** — beating `VanillaMHA` (`3.9526`, PPL `52.07`) by **`-0.0081` nats** using slightly fewer params and FLOPs at **91.8% of Vanilla throughput** (`60.2k` vs. `65.6k tok/s`). *(Reproduced identically with `value_source="value"`: `3.9445`.)*
+2. **Pre-aggregation & feature-map lifting do not beat `PostAggGated` at `seq_len=512`:** Neither FlashAttention-native lifting (`Lifted-Cheb(d=2)`: `3.9526`, `Lifted-Neural(M=4)`: `3.9538`) nor exact $O(N^2 R)$ pre-aggregation (`PreAgg-SiLU`/`PreAgg-ReLU`: `3.9534`) beat `PostAggGated` at 5,000 steps, though `Lifted-Neural(M=4)` briefly led early (steps 800–1,400, `-0.015` nats vs. `VanillaMHA`).
+3. **FlashAttention-2 throughput parity validated:** Packing lifted features into $[v_i, \psi(b_i)]$ with `pad_qk_for_flash=True` runs natively on `FLASH_ATTENTION` at **57.7k–58.7k tok/s** — **2.3–2.4× faster** than exact $O(N^2 R)$ `PreAgg-*` (`24.7k–25.1k tok/s`) while matching its LM loss and matching/beating it on Stage 1 synthetic benchmarks (`smooth_agg`, `threshold_agg`, `copy_and_agg`).
+4. **Destructive nonlinearity on $V$ (`GatedV-SiLU`) hurts real LM:** Applying `SiLU(v_i)` without a linear residual regresses by **`+0.0193` nats** (`3.9719`, peaking at `+0.073` around step 1,200 when copying/induction circuits form), directly confirming Stage 1's `copy_and_agg` prediction. Adding a linear residual (`ResGatedV-SiLU`, `3.9546`) restores copying with zero net gain over `VanillaMHA`.
+
+| Variant | `d_ff` | Params | FLOPs/tok | Val Loss | Val PPL | Δ vs Vanilla | tok/s (L4) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **`PostAggGated`** | **1472** | **78.1M** | **113.6M** | **3.9444** | **51.65** | **`-0.0081`** | **60,205** |
+| `Lifted-Cheb(d=2)` | 1472 | 78.1M | 114.1M | 3.9526 | 52.07 | `0.0000` | 57,684 |
+| `VanillaMHA` | 1536 | 78.8M | 114.5M | 3.9526 | 52.07 | `0.0000` | 65,560 |
+| `PreAgg-SiLU` | 1408 | 77.3M | 113.6M | 3.9534 | 52.11 | `+0.0008` | 24,710 |
+| `PreAgg-ReLU` | 1408 | 77.3M | 113.6M | 3.9534 | 52.11 | `+0.0008` | 25,123 |
+| `Lifted-Neural(M=4)` | 1408 | 77.3M | 113.7M | 3.9538 | 52.13 | `+0.0012` | 58,741 |
+| `ResGatedV-SiLU` | 1472 | 78.0M | 112.9M | 3.9546 | 52.17 | `+0.0020` | 64,508 |
+| `GatedV-SiLU` | 1472 | 78.0M | 112.9M | 3.9719 | 53.08 | `+0.0193` | 65,047 |
+
+![Stage 2 FineWeb-Edu LM: Δ Validation Loss vs. VanillaMHA](docs/reports/stage2/assets/lm_delta_val_curves.svg)
+
+![Stage 2 FineWeb-Edu LM: Quality vs. Throughput Pareto Frontier](docs/reports/stage2/assets/lm_quality_vs_throughput.svg)
+
 ## Core Idea & Motivation
 
 In standard scaled dot-product attention, $o_j = \sum_i \alpha_{ji} v_i$, the routing weights $\alpha_{ji}$ adapt to each $(q_j, k_i)$ pair, but the payload $v_i$ depends only on position $i$. A purely multilinear (CP low-rank) $(q_j, k_i) \mapsto v_{j,i}$ factors straight out of $\sum_i \alpha_{ji}$ and reduces to post-aggregation query gating.
