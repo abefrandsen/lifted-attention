@@ -243,13 +243,13 @@ def render_pareto_svg(series: dict[str, list[dict[str, Any]]]) -> str:
     # Hand-tuned clean label offsets (dx, dy, anchor) so zero labels overlap
     offsets: dict[str, tuple[float, float, str]] = {
         "PostAggGated": (-10, 4, "end"),
-        "VanillaMHA": (10, -4, "start"),
-        "Lifted-Cheb(d=2)": (-10, -8, "end"),
-        "Lifted-Neural(M=4)": (-10, 14, "end"),
-        "ResGatedV-SiLU": (10, 14, "start"),
+        "VanillaMHA": (10, 14, "start"),
+        "Lifted-Cheb(d=2)": (-10, 14, "end"),
+        "Lifted-Neural(M=4)": (-10, -8, "end"),
+        "ResGatedV-SiLU": (10, -6, "start"),
         "GatedV-SiLU": (-10, 4, "end"),
-        "PreAgg-SiLU": (10, -8, "start"),
-        "PreAgg-ReLU": (10, 14, "start"),
+        "PreAgg-SiLU": (10, -9, "start"),
+        "PreAgg-ReLU": (10, 15, "start"),
     }
 
     for v, x, y in points:

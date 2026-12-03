@@ -2,7 +2,7 @@
 title: Pre-Agg pairwise nonlinear value attention outperforms FLOPs- and param-matched
   Vanilla MHA and Post-Agg Query-Gating on multi-key conditional value extraction
 status: active
-verification: draft
+verification: agent_audited
 goals:
 - '[[goal_lifted_attention]]'
 supports:
@@ -11,6 +11,10 @@ supports:
 contradicts: []
 qualifies:
 - '[[ana_20261201_6c8761e2]]'
+audit_note: 'Audited all linked Stage 1 runs and ana_20261201_6c8761e2: metrics, Holds/Breaks
+  (including GatedV-SiLU and copy_and_agg caveats), and single-seed limitations match
+  recorded evidence.'
+verified_hash: dcfddc1f
 ---
 
 ## Hypothesis & Mechanism

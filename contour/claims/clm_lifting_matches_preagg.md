@@ -2,7 +2,7 @@
 title: FlashAttention-native separable feature-map lifting (M <= 4) recovers >=90%
   of Pre-Agg's gain on smooth pairwise tasks at Vanilla-class throughput
 status: active
-verification: draft
+verification: agent_audited
 goals:
 - '[[goal_lifted_attention]]'
 supports:
@@ -15,6 +15,9 @@ supports:
 contradicts: []
 qualifies:
 - '[[ana_20261201_6c8761e2]]'
+audit_note: 'Audited all 6 linked Stage 1 runs and ana_20261201_6c8761e2: lifted MSE/R2
+  vs PreAgg-SiLU, Lifted-Poly caveat, and throughput notes match recorded evidence.'
+verified_hash: 66ff5356
 ---
 
 ## Hypothesis & Mechanism

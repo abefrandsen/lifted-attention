@@ -1,7 +1,8 @@
 ---
-title: Lifted-Attention lowers validation loss on small-scale language modeling at matched parameters and FLOPs vs. Vanilla MHA and Post-Agg Query-Gating
+title: Lifted-Attention lowers validation loss on small-scale language modeling at
+  matched parameters and FLOPs vs. Vanilla MHA and Post-Agg Query-Gating
 status: active
-verification: draft
+verification: agent_audited
 goals:
 - '[[goal_lifted_attention]]'
 supports: []
@@ -13,6 +14,10 @@ contradicts:
 - '[[run_20261203_0df14740]]'
 qualifies:
 - '[[ana_20261203_3d1a55a2]]'
+audit_note: 'Audited all 8 Stage 2 FineWeb-Edu LM runs, checkpoints, and ana_20261203_3d1a55a2:
+  accurately records refutation of Lifted/PreAgg > PostAgg at seq_len=512, PostAggGated
+  -0.0081 nat win, and FlashAttention 2.3-2.4x speedup.'
+verified_hash: 66c70248
 ---
 
 ## Hypothesis & Mechanism

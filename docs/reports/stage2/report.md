@@ -1,10 +1,9 @@
 # Contour Research Report
 
 ## Integrity Banner
-- **Claims:** 3 total (0 `human_verified`, 0 `agent_audited`, 3 `draft`)
+- **Claims:** 3 total (0 `human_verified`, 3 `agent_audited`, 0 `draft`)
 - **Evidence hygiene (load-bearing):** 0 stale | 13 dirty | 13 exploratory | 0 check issue(s)
 - **Warnings:**
-  - 3 included claim(s) are unverified (`draft`).
   - Uncommitted code (`code.dirty: true`) on load-bearing evidence: run_20261201_50f8e0e7, run_20261201_6d2c78a8, run_20261201_775b70cf, run_20261201_8321096e, run_20261201_a7d097f5, run_20261201_d8b3a486, run_20261201_df3272aa, run_20261201_fc86b006, run_20261202_a4c083a4, run_20261202_b4d70b63, run_20261203_0df14740, run_20261203_58d14520, run_20261203_92ac2a47.
   - Exploratory load-bearing evidence included: run_20261201_50f8e0e7, run_20261201_6d2c78a8, run_20261201_775b70cf, run_20261201_8321096e, run_20261201_a7d097f5, run_20261201_d8b3a486, run_20261201_df3272aa, run_20261201_fc86b006, run_20261202_a4c083a4, run_20261202_b4d70b63, run_20261203_0df14740, run_20261203_58d14520, run_20261203_92ac2a47.
 
@@ -19,7 +18,8 @@
 - On Stage 1 synthetics, does multi-seed confirmation and a high-rank non-separable pairwise task cleanly separate `PreAgg-*` from `GatedV-SiLU`?
 
 ## Claim: Lifted-Attention lowers validation loss on small-scale language modeling at matched parameters and FLOPs vs. Vanilla MHA and Post-Agg Query-Gating (`clm_lifted_improves_lm`)
-**Status:** `active` | `draft`
+**Status:** `active` | `agent_audited`
+**Audit Note:** Audited all 8 Stage 2 FineWeb-Edu LM runs, checkpoints, and ana_20261203_3d1a55a2: accurately records refutation of Lifted/PreAgg > PostAgg at seq_len=512, PostAggGated -0.0081 nat win, and FlashAttention 2.3-2.4x speedup.
 
 **Hypothesis:** Natural language modeling requires both diffuse context aggregation and conditional feature extraction from attended tokens. Providing query-adaptive nonlinear value lifting on top of standard $v_i$ should improve next-token prediction per FLOP once trained on a real LM corpus.
 
@@ -44,7 +44,8 @@ Full 8-variant FLOPs-matched FineWeb-Edu LM sweep (5,000 steps = 327.7M tokens, 
 | `qualifies` | `ana_20261203_3d1a55a2` | analysis (`exploratory`) | Across all 8 FLOPs-matched FineWeb-Edu LM runs (5,000 steps, 327.7M tokens, seq_len=512, bf16, L4 GPU): | - |
 
 ## Claim: FlashAttention-native separable feature-map lifting (M <= 4) recovers >=90% of Pre-Agg's gain on smooth pairwise tasks at Vanilla-class throughput (`clm_lifting_matches_preagg`)
-**Status:** `active` | `draft`
+**Status:** `active` | `agent_audited`
+**Audit Note:** Audited all 6 linked Stage 1 runs and ana_20261201_6c8761e2: lifted MSE/R2 vs PreAgg-SiLU, Lifted-Poly caveat, and throughput notes match recorded evidence.
 
 **Hypothesis:** Smooth bivariate interactions $\phi(\text{int}(a, b))$ have rapidly decaying singular values in their Hilbert-Schmidt expansion $\sum_m \xi_m(a)\psi_m(b)$. Packing a small feature-map dictionary $\psi(b_i)$ ($M \le 4$) into $V$ recovers almost all of Pre-Agg's pairwise nonlinearity inside standard Tensor-Core FlashAttention, whereas sharp threshold interactions (high numerical rank) should still favor exact $O(N^2 R)$ Pre-Agg.
 
@@ -65,7 +66,8 @@ Full 27-run sweep matrix summarized in [[ana_20261201_6c8761e2]] (commit `c17e4a
 | `qualifies` | `ana_20261201_6c8761e2` | analysis (`exploratory`) | Across 27 FLOPs-matched CPU runs (smooth_agg, threshold_agg, copy_and_agg x 9 variants, 500 steps, seed 0): | - |
 
 ## Claim: Pre-Agg pairwise nonlinear value attention outperforms FLOPs- and param-matched Vanilla MHA and Post-Agg Query-Gating on multi-key conditional value extraction (`clm_preagg_beats_postagg_synthetic`)
-**Status:** `active` | `draft`
+**Status:** `active` | `agent_audited`
+**Audit Note:** Audited all linked Stage 1 runs and ana_20261201_6c8761e2: metrics, Holds/Breaks (including GatedV-SiLU and copy_and_agg caveats), and single-seed limitations match recorded evidence.
 
 **Hypothesis:** In Post-Agg Query-Gating, the nonlinearity $\phi$ sits outside $\sum_i \alpha_{ji}$, so the query only sees the first moment $\bar{b}_j = \sum_i \alpha_{ji} b_i$. When a query attends broadly over multiple keys and must aggregate a nonlinear function of each $(q_j, k_i)$ pair, moving $\phi$ inside $\sum_i \alpha_{ji}$ (Pre-Agg) strictly increases expressivity even with identical parameters.
 
@@ -82,13 +84,13 @@ Full 27-run sweep matrix summarized in [[ana_20261201_6c8761e2]] (commit `c17e4a
 | `qualifies` | `ana_20261201_6c8761e2` | analysis (`exploratory`) | Across 27 FLOPs-matched CPU runs (smooth_agg, threshold_agg, copy_and_agg x 9 variants, 500 steps, seed 0): | - |
 
 ## Provenance Appendix
-- **Generated:** `2026-12-03T14:20:04.480340Z` | **Repo commit:** `badb19c` (dirty=False)
+- **Generated:** `2026-12-03T14:53:55.821595Z` | **Repo commit:** `4e051e5` (dirty=True)
 
 | ID | Type | Status | Commit / Hash | Details |
 | :--- | :--- | :--- | :--- | :--- |
-| `clm_lifted_improves_lm` | claim | active | `-` | verification=draft |
-| `clm_lifting_matches_preagg` | claim | active | `-` | verification=draft |
-| `clm_preagg_beats_postagg_synthetic` | claim | active | `-` | verification=draft |
+| `clm_lifted_improves_lm` | claim | active | `66c70248` | verification=agent_audited |
+| `clm_lifting_matches_preagg` | claim | active | `66ff5356` | verification=agent_audited |
+| `clm_preagg_beats_postagg_synthetic` | claim | active | `dcfddc1f` | verification=agent_audited |
 | `run_20261201_04c594e3` | run | final | `c17e4ac` (dirty) | config=runs/configs/run_20261201_04c594e3.yaml, gpu_h=0.001707 |
 | `run_20261201_058e910e` | run | final | `c17e4ac` (dirty) | config=runs/configs/run_20261201_058e910e.yaml, gpu_h=0.001464 |
 | `run_20261201_07628dae` | run | final | `c17e4ac` (dirty) | config=runs/configs/run_20261201_07628dae.yaml, gpu_h=0.002647 |
