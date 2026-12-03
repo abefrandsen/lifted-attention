@@ -39,6 +39,7 @@ All variants share a single Confluence `DictModule` config and are automatically
 - `src/lifted_attention/data_lm.py` & `train_lm.py` — Stage 2 FineWeb-Edu streaming pre-tokenization (`uint16` memmap) and GPU LM training harness.
 - `configs/` — Base Confluence YAMLs (`synth_base.yaml`, `lm_base.yaml`, `model_base.yaml`).
 - `contour/` — Versioned research state (goals, claims, runs, analyses).
+- `docs/reports/stage2/report.md` — Evidence-grounded Contour research report covering Stage 1 synthetic sweeps and Stage 2 FineWeb-Edu LM results (see [Stage 2 Research Report](docs/reports/stage2/report.md)).
 
 ## Execution
 
