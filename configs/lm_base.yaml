@@ -1,6 +1,6 @@
 # Base Confluence DictModule configuration for Stage 2 Language Modeling (FineWeb-Edu, GPT-2 BPE).
 #
-# Default scale (~48M params at d_model=512, n_layers=8, n_heads=8, seq_len=512):
+# Default scale (~77-79M total / ~26.5M non-embedding params at d_model=512, n_layers=8, n_heads=8, seq_len=512; untied embeddings):
 #   Designed for fast 1x A100/H100 FLOPs-matched sweeps (~15-45 min per run at 300M-500M tokens).
 #   Override d_model / n_layers / n_heads / max_seq_len freely via OmegaConf dotlist overrides.
 #

@@ -97,7 +97,7 @@ uv run python -m lifted_attention.data_lm \
   --out-dir data/fineweb_edu_500m \
   --train-tokens 500000000 --val-tokens 5000000
 
-# Run the FLOPs-matched RoPE LM comparison suite on GPU (~48M params, seq_len=512)
+# Run the FLOPs-matched RoPE LM comparison suite on GPU (~78M total / ~26.5M non-embedding params, seq_len=512)
 uv run python -m lifted_attention.train_lm \
   --data-dir data/fineweb_edu_500m \
   --steps 5000 --batch-size 32 --grad-accum-steps 4 --seq-len 512 \
