@@ -1,0 +1,111 @@
+model:
+  imports:
+  - lifted_attention.transformer
+  params:
+    vocab_size: 50304
+    max_seq_len: 512
+    d_model: 512
+    n_heads: 8
+    n_layers: 8
+    d_ff: 1472
+    ffn_type: swiglu
+    use_pos_emb: false
+    use_rope: true
+    dropout: 0.0
+    causal: true
+    attn_type: ResGatedVMHA
+    attn_params:
+      n_heads: 8
+      dropout: 0.0
+      causal: true
+      use_rope: true
+      activation: silu
+  components:
+    embedder:
+      type: TokenPosEmbedding
+      args: []
+      params:
+        vocab_size: 50304
+        d_model: 512
+        max_seq_len: 512
+        use_pos_emb: false
+        dropout: 0.0
+      compile: false
+      freeze: false
+    backbone:
+      type: TransformerStack
+      args: []
+      params:
+        n_layers: 8
+        d_model: $embedder.out_dim
+        attn_type: ResGatedVMHA
+        attn_params:
+          n_heads: 8
+          dropout: 0.0
+          causal: true
+          use_rope: true
+          activation: silu
+        d_ff: 1472
+        ffn_type: swiglu
+        dropout: 0.0
+        final_norm: true
+      compile: false
+      freeze: false
+    head:
+      type: LMHead
+      args: []
+      params:
+        in_features: $backbone.out_dim
+        vocab_size: 50304
+        bias: false
+      compile: false
+      freeze: false
+  forward:
+    inputs:
+    - token_ids
+    steps:
+    - fn: embedder
+      name: embed
+      args:
+      - $token_ids
+      kwargs: {}
+      outputs:
+      - h
+    - fn: backbone
+      name: encode
+      args:
+      - $h
+      kwargs: {}
+      outputs:
+      - h
+    - fn: head
+      name: project
+      args:
+      - $h
+      kwargs: {}
+      outputs:
+      - logits
+  outputs:
+  - logits
+data:
+  data_dir: data/fineweb_edu_500m
+train:
+  seq_len: 512
+  steps: 5000
+  batch_size: 16
+  grad_accum_steps: 8
+  lr: 0.0006
+  min_lr_ratio: 0.1
+  weight_decay: 0.1
+  beta1: 0.9
+  beta2: 0.95
+  warmup_steps: 200
+  grad_clip: 1.0
+  eval_interval: 200
+  val_batches: 32
+  log_interval: 25
+  seed: 0
+  device: cuda
+  precision: bf16
+  compile_model: true
+  checkpoint_dir: checkpoints/fineweb_500m
