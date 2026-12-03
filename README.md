@@ -1,6 +1,6 @@
 # LAttenT — Lifted-Attention Transformer
 
-Exploring **query-adaptive nonlinear value attention** in Transformers, comparing FlashAttention-native separable feature-map lifting against exact $O(N^2 R)$ pre-aggregation and FLOPs/parameter-matched baselines.
+Exploring **query-adaptive nonlinear value attention** in Transformers, comparing FlashAttention-native separable feature-map lifting against exact $O(N^2 R)$ pre-aggregation and FLOPs/parameter-matched baselines. This project also serves as a stress test for [contour](https://github.com/abefrandsen/contour) (framework and helper tools for empirical ML research) and [confluence](https://github.com/abefrandsen/confluence) (configuration system for building PyTorch models).
 
 ## Headline Findings
 
